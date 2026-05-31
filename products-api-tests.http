@@ -1,0 +1,139 @@
+@apiBaseUrl = http://localhost:8080
+@esBaseUrl = http://localhost:9200
+
+### RESET - apagar indice products (ignora se nao existir)
+DELETE {{esBaseUrl}}/products
+Accept: application/json
+
+### RESET - recriar indice products com mapping strict
+PUT {{esBaseUrl}}/products
+Content-Type: application/json
+Accept: application/json
+
+{
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "sku": {
+        "type": "keyword"
+      },
+      "name": {
+        "type": "text"
+      },
+      "category": {
+        "type": "keyword"
+      },
+      "stock": {
+        "type": "integer"
+      },
+      "price": {
+        "type": "float"
+      }
+    }
+  }
+}
+
+### RESET - validar mapping strict do indice products
+GET {{esBaseUrl}}/products/_mapping
+Accept: application/json
+
+### MIGRACAO - adicionar campo category em indice existente
+PUT {{esBaseUrl}}/products/_mapping
+Content-Type: application/json
+Accept: application/json
+
+{
+  "properties": {
+    "category": {
+      "type": "keyword"
+    }
+  }
+}
+
+### MIGRACAO - preencher category retroativamente quando ausente
+POST {{esBaseUrl}}/products/_update_by_query?refresh=true&conflicts=proceed
+Content-Type: application/json
+Accept: application/json
+
+{
+  "script": {
+    "lang": "painless",
+    "source": "if (ctx._source.category == null) { ctx._source.category = params.defaultCategory; }",
+    "params": {
+      "defaultCategory": "uncategorized"
+    }
+  },
+  "query": {
+    "bool": {
+      "must_not": {
+        "exists": {
+          "field": "category"
+        }
+      }
+    }
+  }
+}
+
+### Health check da API
+GET {{apiBaseUrl}}/health
+Accept: application/json
+
+### Criar product - SKU-001
+POST {{apiBaseUrl}}/products
+Content-Type: application/json
+Accept: application/json
+
+{
+  "sku": "SKU-001",
+  "name": "Notebook",
+  "category": "Informatica",
+  "stock": 12,
+  "price": 4599.90
+}
+
+### Criar product - SKU-002
+POST {{apiBaseUrl}}/products
+Content-Type: application/json
+Accept: application/json
+
+{
+  "sku": "SKU-002",
+  "name": "Mouse Gamer",
+  "category": "Perifericos",
+  "stock": 40,
+  "price": 189.50
+}
+
+### Listar products
+GET {{apiBaseUrl}}/products
+Accept: application/json
+
+### STRICT - teste via API com campo extra (deve falhar com 400)
+POST {{apiBaseUrl}}/products
+Content-Type: application/json
+Accept: application/json
+
+{
+  "sku": "SKU-003",
+  "name": "Teclado",
+  "stock": 20,
+  "price": 299.90,
+  "category": "Perifericos"
+}
+
+### STRICT - consulta mapping atual do indice products
+GET {{esBaseUrl}}/products/_mapping
+Accept: application/json
+
+### STRICT - teste direto no Elasticsearch com campo extra (deve falhar com strict_dynamic_mapping_exception)
+POST {{esBaseUrl}}/products/_doc/SKU-ES-STRICT-001?refresh=true
+Content-Type: application/json
+Accept: application/json
+
+{
+  "sku": "SKU-ES-STRICT-001",
+  "name": "Headset",
+  "stock": 15,
+  "price": 350.00,
+  "category": "Audio"
+}
